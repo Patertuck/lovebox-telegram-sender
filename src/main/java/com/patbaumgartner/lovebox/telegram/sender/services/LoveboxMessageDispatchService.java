@@ -30,7 +30,30 @@ public class LoveboxMessageDispatchService {
 	}
 
 	public void dispatchTextForScheduler(String text) {
-		outboxService.enqueue(imageService.prepareTextMessages(text));
+		if (isAutomaticSendingPaused()) {
+			return;
+		}
+		outboxService.enqueueAutomatic(imageService.prepareTextMessages(text), null);
+	}
+
+	public boolean isAutomaticSendingPaused() {
+		return outboxService.isPaused();
+	}
+
+	public boolean withAutomaticSending(java.util.function.Supplier<Boolean> action) {
+		return outboxService.withAutomaticSending(action);
+	}
+
+	public boolean dispatchAutomaticImage(String image, java.nio.file.Path source) {
+		return outboxService.enqueueAutomatic(java.util.List.of(image), source.toAbsolutePath().normalize().toString());
+	}
+
+	public void pauseAutomaticSending() {
+		outboxService.pause();
+	}
+
+	public void resumeAutomaticSending() {
+		outboxService.resume();
 	}
 
 	public void dispatchImage(String imageAsBase64) {

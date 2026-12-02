@@ -24,12 +24,78 @@ public class LoveboxOutboxService {
 	private final Object processingLock = new Object();
 
 	public void enqueue(List<String> imagesAsBase64) {
+		synchronized (processingLock) {
+			enqueueInternal(imagesAsBase64, false, null);
+		}
+	}
+
+	public boolean enqueueAutomatic(List<String> imagesAsBase64, String picturePath) {
+		synchronized (processingLock) {
+			if (repository.isPaused()) {
+				return false;
+			}
+			enqueueInternal(imagesAsBase64, true, picturePath);
+			return true;
+		}
+	}
+
+	private void enqueueInternal(List<String> images, boolean automatic, String picturePath) {
 		if (!loveboxService.isEnabled()) {
-			imagesAsBase64.forEach(loveboxService::sendImageMessage);
+			images.forEach(loveboxService::sendImageMessage);
 			return;
 		}
-		repository.enqueue(imagesAsBase64);
+		if (automatic) {
+			repository.enqueue(images, true, picturePath);
+		}
+		else {
+			repository.enqueue(images);
+		}
 		trySendIfIdle();
+	}
+
+	public boolean isPaused() {
+		return repository.isPaused();
+	}
+
+	// Keep picture reservation/archival within the same boundary as pause and delivery.
+	public boolean withAutomaticSending(java.util.function.Supplier<Boolean> action) {
+		synchronized (processingLock) {
+			return !repository.isPaused() && action.get();
+		}
+	}
+
+	public void pause() {
+		synchronized (processingLock) {
+			repository.setPaused(true);
+			for (String picture : repository.pendingPicturePaths()) {
+				java.nio.file.Path original = java.nio.file.Path.of(picture);
+				for (String folder : List.of("sent", ".sending")) {
+					java.nio.file.Path saved = original.getParent().resolve(folder).resolve(original.getFileName());
+					try {
+						if (java.nio.file.Files.exists(saved)) {
+							if (!java.nio.file.Files.exists(original)) {
+								java.nio.file.Files.copy(saved, original);
+							}
+							java.nio.file.Files.delete(saved);
+						}
+					}
+					catch (java.io.IOException e) {
+						throw new IllegalStateException("Could not restore unused picture " + original, e);
+					}
+				}
+			}
+			repository.discardAutomaticPending();
+		}
+	}
+
+	public void resume() {
+		synchronized (processingLock) {
+			// Finish any interrupted pause cleanup before enabling future sends.
+			if (repository.isPaused()) {
+				pause();
+			}
+			repository.setPaused(false);
+		}
 	}
 
 	@Scheduled(fixedDelayString = "${lovebox.poll-interval:10s}", initialDelayString = "1s")

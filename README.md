@@ -74,3 +74,16 @@ Put fallback images (`.jpg`, `.jpeg`, or `.png`) directly in `data/pictures`. Do
 docker compose up -d
 .\mvnw.cmd test
 ```
+
+## Pause automatic sending
+
+Send `/pause` in the configured Telegram chat to pause automatic messages and pictures.
+Waiting automatic sends are discarded; scheduled sends during the pause are skipped and
+are never queued or replayed. Manual Telegram messages and photos continue normally.
+The pause is stored in the outbox database and survives application/container restarts.
+
+Send `/resume` to enable future scheduled sends. Unused pictures remain available for
+future normal runs. Content already submitted to Lovebox cannot be recalled. Repeating
+either command is safe. Commands use the existing allowed-chat restriction.
+
+The queue must be empty when installing this update; no legacy queue migration is included.

@@ -42,9 +42,27 @@ public class LoveboxOutboxRepository {
 					CREATE TABLE IF NOT EXISTS lovebox_outbox (
 					  id INTEGER PRIMARY KEY AUTOINCREMENT,
 					  image_base64 TEXT NOT NULL,
-					  remote_message_id TEXT
+					  automatic INTEGER NOT NULL DEFAULT 0,
+					                 picture_path TEXT,
+					                 remote_message_id TEXT
 					)
 					""");
+			// Existing installations can have an empty outbox table with the old schema.
+			var columns = new java.util.HashSet<String>();
+			try (ResultSet rs = statement.executeQuery("PRAGMA table_info(lovebox_outbox)")) {
+				while (rs.next()) {
+					columns.add(rs.getString("name"));
+				}
+			}
+			if (!columns.contains("automatic")) {
+				statement.execute("ALTER TABLE lovebox_outbox ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0");
+			}
+			if (!columns.contains("picture_path")) {
+				statement.execute("ALTER TABLE lovebox_outbox ADD COLUMN picture_path TEXT");
+			}
+			statement.execute(
+					"CREATE TABLE IF NOT EXISTS sending_state (id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL)");
+			statement.execute("INSERT OR IGNORE INTO sending_state VALUES (1, 0)");
 		}
 		catch (SQLException e) {
 			throw new IllegalStateException("Failed to initialize Lovebox outbox", e);
@@ -52,16 +70,22 @@ public class LoveboxOutboxRepository {
 	}
 
 	public void enqueue(List<String> imagesAsBase64) {
+		enqueue(imagesAsBase64, false, null);
+	}
+
+	public void enqueue(List<String> imagesAsBase64, boolean automatic, String picturePath) {
 		if (imagesAsBase64.isEmpty()) {
 			return;
 		}
 		try (Connection connection = openConnection();
-				PreparedStatement statement = connection
-					.prepareStatement("INSERT INTO lovebox_outbox (image_base64) VALUES (?)")) {
+				PreparedStatement statement = connection.prepareStatement(
+						"INSERT INTO lovebox_outbox (image_base64, automatic, picture_path) VALUES (?, ?, ?)")) {
 			connection.setAutoCommit(false);
 			try {
 				for (String image : imagesAsBase64) {
 					statement.setString(1, image);
+					statement.setBoolean(2, automatic);
+					statement.setString(3, picturePath);
 					statement.addBatch();
 				}
 				statement.executeBatch();
@@ -77,12 +101,59 @@ public class LoveboxOutboxRepository {
 		}
 	}
 
+	public boolean isPaused() {
+		try (Connection c = openConnection();
+				Statement s = c.createStatement();
+				ResultSet rs = s.executeQuery("SELECT paused FROM sending_state WHERE id = 1")) {
+			return rs.next() && rs.getBoolean(1);
+		}
+		catch (SQLException e) {
+			throw new IllegalStateException("Failed to read pause state", e);
+		}
+	}
+
+	public void setPaused(boolean paused) {
+		try (Connection c = openConnection();
+				PreparedStatement s = c.prepareStatement("UPDATE sending_state SET paused = ? WHERE id = 1")) {
+			s.setBoolean(1, paused);
+			s.executeUpdate();
+		}
+		catch (SQLException e) {
+			throw new IllegalStateException("Failed to save pause state", e);
+		}
+	}
+
+	public List<String> pendingPicturePaths() {
+		try (Connection c = openConnection();
+				Statement s = c.createStatement();
+				ResultSet rs = s.executeQuery(
+						"SELECT picture_path FROM lovebox_outbox WHERE automatic = 1 AND remote_message_id IS NULL AND picture_path IS NOT NULL")) {
+			var paths = new java.util.ArrayList<String>();
+			while (rs.next()) {
+				paths.add(rs.getString(1));
+			}
+			return paths;
+		}
+		catch (SQLException e) {
+			throw new IllegalStateException("Failed to read queued pictures", e);
+		}
+	}
+
+	public void discardAutomaticPending() {
+		try (Connection c = openConnection(); Statement s = c.createStatement()) {
+			s.executeUpdate("DELETE FROM lovebox_outbox WHERE automatic = 1 AND remote_message_id IS NULL");
+		}
+		catch (SQLException e) {
+			throw new IllegalStateException("Failed to discard automatic messages", e);
+		}
+	}
+
 	public Optional<OutboxMessage> findActive() {
 		return findFirst("remote_message_id IS NOT NULL");
 	}
 
 	public Optional<OutboxMessage> findPending() {
-		return findFirst("remote_message_id IS NULL");
+		return findFirst(isPaused() ? "remote_message_id IS NULL AND automatic = 0" : "remote_message_id IS NULL");
 	}
 
 	public void markSubmitted(long id, String remoteMessageId) {

@@ -52,8 +52,16 @@ class ScheduledMessageSchedulerTest {
 
 		scheduler.sendScheduledMessage();
 
-		verifyNoInteractions(dispatchService);
+		verify(dispatchService).isAutomaticSendingPaused();
 		verify(fallbackPictureService).sendRandomPicture();
+	}
+
+	@Test
+	void skipsBothAutomaticPathsWhilePaused() {
+		when(dispatchService.isAutomaticSendingPaused()).thenReturn(true);
+		scheduler.sendScheduledMessage();
+		verifyNoInteractions(repository, fallbackPictureService);
+		verify(dispatchService, never()).dispatchTextForScheduler(anyString());
 	}
 
 }

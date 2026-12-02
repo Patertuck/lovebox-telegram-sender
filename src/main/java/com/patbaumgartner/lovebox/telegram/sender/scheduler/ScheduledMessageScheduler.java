@@ -26,6 +26,9 @@ public class ScheduledMessageScheduler {
 
 	@Scheduled(cron = "${messages.schedule-cron:0 30 21 * * *}", zone = "Europe/Zurich")
 	public void sendScheduledMessage() {
+		if (dispatchService.isAutomaticSendingPaused()) {
+			return;
+		}
 		LocalDate sendDate = LocalDate.now(clock);
 		log.info("Message scheduler woke up. Looking for a message scheduled for {}.", sendDate);
 		scheduledMessageRepository.findMessageForDate(sendDate).ifPresentOrElse(dueMessage -> {

@@ -49,6 +49,9 @@ public class LoveboxBot implements SpringLongPollingBot, LongPollingSingleThread
 		}
 
 		try {
+			if (message.hasText() && handleCommand(message)) {
+				return;
+			}
 			if (message.hasText()) {
 				dispatchService.dispatchText(message.getChatId(), message.getText());
 			}
@@ -64,10 +67,34 @@ public class LoveboxBot implements SpringLongPollingBot, LongPollingSingleThread
 		catch (RuntimeException e) {
 			log.error("Failed to submit Telegram message to Lovebox.", e);
 			// Text sends already report their error; media sends need a response here.
-			if (!message.hasText()) {
+			if (!message.hasText() || message.getText().matches("^/(pause|resume)(@[^\\s]+)?(\\s.*)?$")) {
 				telegramMessageService.sendFailureMessage(message.getChatId(), "Failed to submit message to Lovebox.");
 			}
 		}
+	}
+
+	private boolean handleCommand(Message message) {
+		String command = message.getText().strip().split("\\s+", 2)[0];
+		int mention = command.indexOf('@');
+		if (mention >= 0) {
+			if (!command.substring(mention + 1).equalsIgnoreCase(botProperties.getUsername())) {
+				return false;
+			}
+			command = command.substring(0, mention);
+		}
+		if ("/pause".equals(command)) {
+			dispatchService.pauseAutomaticSending();
+			telegramMessageService.sendTextMessage(message.getChatId(),
+					"Automatic messages and pictures paused. Manual sends still work.");
+			return true;
+		}
+		if ("/resume".equals(command)) {
+			dispatchService.resumeAutomaticSending();
+			telegramMessageService.sendTextMessage(message.getChatId(),
+					"Automatic sending resumed. Skipped messages and pictures will not be replayed.");
+			return true;
+		}
+		return false;
 	}
 
 	private void dispatchMediaMessage(Message message) {

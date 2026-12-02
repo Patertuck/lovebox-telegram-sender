@@ -28,4 +28,27 @@ class LoveboxOutboxRepositoryTest {
 		assertThat(reopened.findPending().orElseThrow().imageAsBase64()).isEqualTo("second");
 	}
 
+	@Test
+	void persistsPauseAndDiscardsOnlyWaitingAutomaticItems(@TempDir Path directory) {
+		MessageProperties properties = new MessageProperties();
+		properties.setOutboxPath(directory.resolve("outbox.db").toString());
+		var repository = new LoveboxOutboxRepository(properties);
+		repository.initialize();
+		repository.enqueue(List.of("active"), true, null);
+		repository.markSubmitted(repository.findPending().orElseThrow().id(), "remote");
+		repository.enqueue(List.of("automatic"), true, "picture.png");
+		repository.enqueue(List.of("manual"));
+		repository.setPaused(true);
+		assertThat(repository.pendingPicturePaths()).containsExactly("picture.png");
+		repository.discardAutomaticPending();
+		var reopened = new LoveboxOutboxRepository(properties);
+		reopened.initialize();
+		assertThat(reopened.isPaused()).isTrue();
+		assertThat(reopened.findActive().orElseThrow().remoteMessageId()).isEqualTo("remote");
+		assertThat(reopened.findPending().orElseThrow().imageAsBase64()).isEqualTo("manual");
+		reopened.delete(reopened.findPending().orElseThrow().id());
+		reopened.setPaused(false);
+		assertThat(reopened.findPending()).isEmpty();
+	}
+
 }

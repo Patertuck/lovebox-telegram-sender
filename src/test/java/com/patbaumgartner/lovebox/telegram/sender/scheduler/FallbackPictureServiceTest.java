@@ -28,7 +28,7 @@ class FallbackPictureServiceTest {
 		assertTrue(service.sendRandomPicture());
 		assertFalse(service.sendRandomPicture());
 
-		verify(dispatchService, times(1)).dispatchImage("base64");
+		verify(dispatchService, times(1)).dispatchAutomaticImage(eq("base64"), any());
 		assertFalse(Files.exists(picture));
 		assertTrue(Files.exists(picturesDirectory.resolve("sent/photo.png")));
 	}
@@ -41,7 +41,7 @@ class FallbackPictureServiceTest {
 
 		assertFalse(serviceFor(picturesDirectory).sendRandomPicture());
 
-		verifyNoInteractions(imageService, dispatchService);
+		verifyNoInteractions(imageService);
 	}
 
 	@Test
@@ -66,12 +66,27 @@ class FallbackPictureServiceTest {
 		Path picturesDirectory = temporaryDirectory.resolve("pictures");
 		Files.createDirectories(picturesDirectory);
 		Path picture = Files.writeString(picturesDirectory.resolve("photo.jpg"), "picture");
-		doThrow(new IllegalStateException("Lovebox unavailable")).when(dispatchService).dispatchImage("base64");
+		FallbackPictureService service = serviceFor(picturesDirectory);
+		when(dispatchService.dispatchAutomaticImage(eq("base64"), any()))
+			.thenThrow(new IllegalStateException("Lovebox unavailable"));
 
-		assertFalse(serviceFor(picturesDirectory).sendRandomPicture());
+		assertFalse(service.sendRandomPicture());
 
 		assertTrue(Files.exists(picture));
 		assertFalse(Files.exists(picturesDirectory.resolve("sent/photo.jpg")));
+	}
+
+	@Test
+	void pausedRunLeavesPictureUntouched() throws Exception {
+		Path picturesDirectory = temporaryDirectory.resolve("pictures");
+		Files.createDirectories(picturesDirectory);
+		Path picture = Files.writeString(picturesDirectory.resolve("photo.png"), "picture");
+		var service = serviceFor(picturesDirectory);
+		doReturn(false).when(dispatchService).withAutomaticSending(any());
+		assertFalse(service.sendRandomPicture());
+		assertTrue(Files.exists(picture));
+		assertFalse(Files.exists(picturesDirectory.resolve(".sending")));
+		verifyNoInteractions(imageService);
 	}
 
 	private final ImageService imageService = mock(ImageService.class);
@@ -84,6 +99,11 @@ class FallbackPictureServiceTest {
 		LoveboxRestClientProperties loveboxProperties = new LoveboxRestClientProperties();
 		loveboxProperties.setEnabled(true);
 		when(imageService.resizeImageToBase64(any(), isNull())).thenReturn("base64");
+		when(dispatchService.withAutomaticSending(any())).thenAnswer(call -> {
+			java.util.function.Supplier<Boolean> action = call.getArgument(0);
+			return action.get();
+		});
+		org.mockito.Mockito.lenient().when(dispatchService.dispatchAutomaticImage(anyString(), any())).thenReturn(true);
 		return new FallbackPictureService(messageProperties, loveboxProperties, imageService, dispatchService);
 	}
 

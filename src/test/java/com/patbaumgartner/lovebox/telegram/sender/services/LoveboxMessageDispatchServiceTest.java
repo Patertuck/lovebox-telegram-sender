@@ -50,7 +50,7 @@ class LoveboxMessageDispatchServiceTest {
 
 		dispatchService.dispatchTextForScheduler("hello");
 
-		verify(outboxService).enqueue(List.of("base64"));
+		verify(outboxService).enqueueAutomatic(List.of("base64"), null);
 	}
 
 	@Test
@@ -62,8 +62,18 @@ class LoveboxMessageDispatchServiceTest {
 
 		@SuppressWarnings("unchecked")
 		org.mockito.ArgumentCaptor<List<String>> pages = org.mockito.ArgumentCaptor.forClass(List.class);
-		verify(outboxService).enqueue(pages.capture());
-		assertThat(pages.getValue()).hasSize(2).allSatisfy(page -> assertThat(page).startsWith("data:image/png;base64,"));
+		verify(outboxService).enqueueAutomatic(pages.capture(), org.mockito.ArgumentMatchers.isNull());
+		assertThat(pages.getValue()).hasSize(2)
+			.allSatisfy(page -> assertThat(page).startsWith("data:image/png;base64,"));
+	}
+
+	@Test
+	void pausedAutomaticTextDoesNotPrepareOrEnqueuePages() {
+		when(outboxService.isPaused()).thenReturn(true);
+		dispatchService.dispatchTextForScheduler("skipped");
+		org.mockito.Mockito.verifyNoInteractions(imageService);
+		org.mockito.Mockito.verify(outboxService, org.mockito.Mockito.never())
+			.enqueueAutomatic(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.any());
 	}
 
 }

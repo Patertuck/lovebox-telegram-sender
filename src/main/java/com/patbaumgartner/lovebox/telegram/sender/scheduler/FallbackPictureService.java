@@ -32,6 +32,10 @@ public class FallbackPictureService {
 	private final LoveboxMessageDispatchService dispatchService;
 
 	public boolean sendRandomPicture() {
+		return dispatchService.withAutomaticSending(this::sendRandomPictureWhenEnabled);
+	}
+
+	private boolean sendRandomPictureWhenEnabled() {
 		if (!loveboxProperties.isEnabled()) {
 			log.info("Lovebox sending is disabled; skipped fallback picture submission.");
 			return false;
@@ -51,7 +55,11 @@ public class FallbackPictureService {
 			}
 
 			try {
-				dispatchService.dispatchImage(imageService.resizeImageToBase64(pendingPicture.toFile(), null));
+				if (!dispatchService.dispatchAutomaticImage(
+						imageService.resizeImageToBase64(pendingPicture.toFile(), null), candidate)) {
+					returnToPicturesDirectory(pendingPicture, picturesDirectory);
+					return false;
+				}
 			}
 			catch (RuntimeException e) {
 				returnToPicturesDirectory(pendingPicture, picturesDirectory);
