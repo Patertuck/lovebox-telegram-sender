@@ -28,8 +28,8 @@ class LiveLoveboxQueueTest {
 			thoughts.
 
 			This message was made extra long for our Lovebox test, but every word is still true. The first page should
-			remain visible until you open it. Only after the Lovebox reports that page as read should the second page
-			arrive. So turn the heart, enjoy the first part, and watch for the rest of this message afterward. ❤️
+			remain visible while you read it. After reading, close the lid and turn the heart to request the next page.
+			The second page should arrive only after that heart reply is recorded. Enjoy the rest of this message. ❤️
 			""";
 
 	@Autowired

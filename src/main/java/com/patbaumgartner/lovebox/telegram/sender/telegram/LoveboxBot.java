@@ -49,7 +49,7 @@ public class LoveboxBot implements SpringLongPollingBot, LongPollingSingleThread
 		}
 
 		try {
-			if (message.hasText() && handleCommand(message)) {
+			if (message.hasText() && handleCommand(message, update.getUpdateId())) {
 				return;
 			}
 			if (message.hasText()) {
@@ -67,13 +67,13 @@ public class LoveboxBot implements SpringLongPollingBot, LongPollingSingleThread
 		catch (RuntimeException e) {
 			log.error("Failed to submit Telegram message to Lovebox.", e);
 			// Text sends already report their error; media sends need a response here.
-			if (!message.hasText() || message.getText().matches("^/(pause|resume)(@[^\\s]+)?(\\s.*)?$")) {
+			if (!message.hasText() || message.getText().matches("^/(pause|resume|next)(@[^\\s]+)?(\\s.*)?$")) {
 				telegramMessageService.sendFailureMessage(message.getChatId(), "Failed to submit message to Lovebox.");
 			}
 		}
 	}
 
-	private boolean handleCommand(Message message) {
+	private boolean handleCommand(Message message, Integer updateId) {
 		String command = message.getText().strip().split("\\s+", 2)[0];
 		int mention = command.indexOf('@');
 		if (mention >= 0) {
@@ -81,6 +81,12 @@ public class LoveboxBot implements SpringLongPollingBot, LongPollingSingleThread
 				return false;
 			}
 			command = command.substring(0, mention);
+		}
+		if ("/next".equals(command)) {
+			boolean advanced = dispatchService.nextPage(updateId);
+			telegramMessageService.sendTextMessage(message.getChatId(), advanced ? "Next page submitted to Lovebox."
+					: "No split page is waiting, or this command was already handled.");
+			return true;
 		}
 		if ("/pause".equals(command)) {
 			dispatchService.pauseAutomaticSending();

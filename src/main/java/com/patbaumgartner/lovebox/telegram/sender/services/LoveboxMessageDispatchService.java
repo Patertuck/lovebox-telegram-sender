@@ -48,6 +48,10 @@ public class LoveboxMessageDispatchService {
 		return outboxService.enqueueAutomatic(java.util.List.of(image), source.toAbsolutePath().normalize().toString());
 	}
 
+	public boolean nextPage(int updateId) {
+		return outboxService.nextPage(updateId);
+	}
+
 	public void pauseAutomaticSending() {
 		outboxService.pause();
 	}

@@ -107,7 +107,7 @@ public class LoveboxOutboxService {
 			try {
 				var active = repository.findActive();
 				if (active.isPresent()) {
-					if (!isRead(active.get())) {
+					if (!canAdvance(active.get())) {
 						return;
 					}
 					repository.delete(active.get().id());
@@ -121,12 +121,35 @@ public class LoveboxOutboxService {
 		}
 	}
 
-	private boolean isRead(OutboxMessage active) {
+	public boolean nextPage(int updateId) {
+		synchronized (processingLock) {
+			var active = repository.findActive();
+			if (active.isEmpty() || !repository.hasContinuation(active.get()))
+				return false;
+			if (!repository.grantManualAdvance(active.get().id(), updateId))
+				return false;
+			// The durable grant lets polling retry submission after a transient failure.
+			repository.delete(active.get().id());
+			sendNextPending();
+			return true;
+		}
+	}
+
+	private boolean canAdvance(OutboxMessage active) {
+		if (active.advanceGranted())
+			return true;
+		boolean continuation = repository.hasContinuation(active);
+		boolean ready = isRead(active, continuation);
+		if (ready && continuation)
+			repository.grantAdvance(active.id());
+		return ready;
+	}
+
+	private boolean isRead(OutboxMessage active, boolean requireHeart) {
 		List<LoveboxMessageStatus> statuses = loveboxService.getMessages();
 		return statuses.stream()
 			.filter(status -> active.remoteMessageId().equals(status.messageId()))
-			.map(LoveboxMessageStatus::status)
-			.anyMatch(status -> "read".equalsIgnoreCase(status));
+			.anyMatch(status -> "read".equalsIgnoreCase(status.status()) && (!requireHeart || status.heartsSent()));
 	}
 
 	private void trySendIfIdle() {

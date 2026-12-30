@@ -60,6 +60,13 @@ public class LoveboxOutboxRepository {
 			if (!columns.contains("picture_path")) {
 				statement.execute("ALTER TABLE lovebox_outbox ADD COLUMN picture_path TEXT");
 			}
+			if (!columns.contains("group_id")) {
+				statement.execute("ALTER TABLE lovebox_outbox ADD COLUMN group_id TEXT");
+			}
+			if (!columns.contains("advance_granted")) {
+				statement.execute("ALTER TABLE lovebox_outbox ADD COLUMN advance_granted INTEGER NOT NULL DEFAULT 0");
+			}
+			statement.execute("CREATE TABLE IF NOT EXISTS next_updates (update_id INTEGER PRIMARY KEY)");
 			statement.execute(
 					"CREATE TABLE IF NOT EXISTS sending_state (id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL)");
 			statement.execute("INSERT OR IGNORE INTO sending_state VALUES (1, 0)");
@@ -79,13 +86,15 @@ public class LoveboxOutboxRepository {
 		}
 		try (Connection connection = openConnection();
 				PreparedStatement statement = connection.prepareStatement(
-						"INSERT INTO lovebox_outbox (image_base64, automatic, picture_path) VALUES (?, ?, ?)")) {
+						"INSERT INTO lovebox_outbox (image_base64, automatic, picture_path, group_id) VALUES (?, ?, ?, ?)")) {
 			connection.setAutoCommit(false);
 			try {
+				String groupId = java.util.UUID.randomUUID().toString();
 				for (String image : imagesAsBase64) {
 					statement.setString(1, image);
 					statement.setBoolean(2, automatic);
 					statement.setString(3, picturePath);
+					statement.setString(4, groupId);
 					statement.addBatch();
 				}
 				statement.executeBatch();
@@ -183,8 +192,8 @@ public class LoveboxOutboxRepository {
 	}
 
 	private Optional<OutboxMessage> findFirst(String condition) {
-		String sql = "SELECT id, image_base64, remote_message_id FROM lovebox_outbox WHERE " + condition
-				+ " ORDER BY id LIMIT 1";
+		String sql = "SELECT id, image_base64, remote_message_id, group_id, advance_granted FROM lovebox_outbox WHERE "
+				+ condition + " ORDER BY id LIMIT 1";
 		try (Connection connection = openConnection();
 				PreparedStatement statement = connection.prepareStatement(sql);
 				ResultSet resultSet = statement.executeQuery()) {
@@ -192,10 +201,62 @@ public class LoveboxOutboxRepository {
 				return Optional.empty();
 			}
 			return Optional.of(new OutboxMessage(resultSet.getLong("id"), resultSet.getString("image_base64"),
-					resultSet.getString("remote_message_id")));
+					resultSet.getString("remote_message_id"), resultSet.getString("group_id"),
+					resultSet.getBoolean("advance_granted")));
 		}
 		catch (SQLException e) {
 			throw new IllegalStateException("Failed to read Lovebox outbox", e);
+		}
+	}
+
+	public boolean hasContinuation(OutboxMessage active) {
+		if (active.groupId() == null)
+			return false;
+		try (Connection c = openConnection();
+				PreparedStatement s = c.prepareStatement(
+						"SELECT 1 FROM lovebox_outbox WHERE group_id = ? AND id > ? AND remote_message_id IS NULL LIMIT 1")) {
+			s.setString(1, active.groupId());
+			s.setLong(2, active.id());
+			try (ResultSet rs = s.executeQuery()) {
+				return rs.next();
+			}
+		}
+		catch (SQLException e) {
+			throw new IllegalStateException("Could not find continuation", e);
+		}
+	}
+
+	public void grantAdvance(long id) {
+		try (Connection c = openConnection();
+				PreparedStatement s = c
+					.prepareStatement("UPDATE lovebox_outbox SET advance_granted = 1 WHERE id = ?")) {
+			s.setLong(1, id);
+			s.executeUpdate();
+		}
+		catch (SQLException e) {
+			throw new IllegalStateException("Could not save advancement", e);
+		}
+	}
+
+	public boolean grantManualAdvance(long id, int updateId) {
+		try (Connection c = openConnection()) {
+			c.setAutoCommit(false);
+			try (PreparedStatement seen = c.prepareStatement("INSERT OR IGNORE INTO next_updates VALUES (?)");
+					PreparedStatement grant = c
+						.prepareStatement("UPDATE lovebox_outbox SET advance_granted = 1 WHERE id = ?")) {
+				seen.setInt(1, updateId);
+				if (seen.executeUpdate() == 0) {
+					c.rollback();
+					return false;
+				}
+				grant.setLong(1, id);
+				grant.executeUpdate();
+				c.commit();
+				return true;
+			}
+		}
+		catch (SQLException e) {
+			throw new IllegalStateException("Could not save manual advancement", e);
 		}
 	}
 

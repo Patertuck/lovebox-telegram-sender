@@ -77,7 +77,7 @@ public class LoveboxService {
 
 		String query = """
 				query getMessages($getMessagesInput: GetMessagesInput) {
-				  getMessages(getMessagesInput: $getMessagesInput) { _id status { label } }
+				  getMessages(getMessagesInput: $getMessagesInput) { _id status { label } heartsSent }
 				}
 				""";
 		Map<String, Object> input = Map.of("recipient", restClientProperties.getBoxId(), "limit", 10, "skip", 0);
@@ -142,7 +142,9 @@ public class LoveboxService {
 			JsonObject status = message.getAsJsonObject("status");
 			if (message.has("_id") && status != null && status.has("label")) {
 				statuses
-					.add(new LoveboxMessageStatus(message.get("_id").getAsString(), status.get("label").getAsString()));
+					.add(new LoveboxMessageStatus(message.get("_id").getAsString(), status.get("label").getAsString(),
+							message.has("heartsSent") && !message.get("heartsSent").isJsonNull()
+									&& message.get("heartsSent").getAsBoolean()));
 			}
 		}
 		return statuses;

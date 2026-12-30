@@ -87,3 +87,11 @@ future normal runs. Content already submitted to Lovebox cannot be recalled. Rep
 either command is safe. Commands use the existing allowed-chat restriction.
 
 The queue must be empty when installing this update; no legacy queue migration is included.
+
+### Reading split messages
+
+For long messages, read each page, close the lid, and turn the heart to receive the next page. Opening alone keeps the current split page displayed. The final page and single-page messages need no heart reply for future delivery.
+
+Use /next in an authorized Telegram chat if a heart turn is missed. Each command releases one continuation page. Progress is saved across restarts. Existing queued rows retain their previous delivery behavior because their original split boundaries were not recorded.
+
+Heart replies are checked at LOVEBOX_POLL_INTERVAL (10 seconds by default). Lovebox delivery adds its own latency. Lid closure is not exposed by the API, so close the lid before turning the heart.

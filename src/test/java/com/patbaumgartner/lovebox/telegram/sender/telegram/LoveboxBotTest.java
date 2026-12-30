@@ -45,6 +45,22 @@ class LoveboxBotTest {
 	}
 
 	@Test
+	void nextCommandUsesAuthorizationAndNeverBecomesMessageText() {
+		properties.setUsername("testbot");
+		var bot = new LoveboxBot(properties, images, telegram, dispatch);
+		var command = update("/next@testbot");
+		command.setUpdateId(123);
+		bot.consume(command);
+		verifyNoInteractions(dispatch);
+		when(telegram.isAllowedChat(42L)).thenReturn(true);
+		when(dispatch.nextPage(123)).thenReturn(true);
+		bot.consume(command);
+		verify(dispatch).nextPage(123);
+		verifyNoMoreInteractions(dispatch);
+		verify(telegram).sendTextMessage(42L, "Next page submitted to Lovebox.");
+	}
+
+	@Test
 	void unauthorizedChatCannotChangePauseState() {
 		new LoveboxBot(properties, images, telegram, dispatch).consume(update("/pause"));
 		verifyNoInteractions(dispatch, images);
